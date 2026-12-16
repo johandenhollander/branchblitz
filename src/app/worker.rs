@@ -77,7 +77,14 @@ pub(super) fn spawn_worker(
                         let head = last.as_ref().and_then(|d| d.head_sha.clone());
                         let (result, change) = crate::undo::run(&op, &path, last.as_ref());
                         if result.is_ok()
-                            && let Op::PushTag { remote, name } = &op
+                            && let Op::DeleteRemoteTag { remote, name } = &op
+                            && let Some(t) = &mut remote_tags
+                            && let Some(on) = t.get_mut(name)
+                        {
+                            on.retain(|(r, _)| r != remote);
+                        }
+                        if result.is_ok()
+                            && let Op::PushTag { remote, name, .. } = &op
                             && let Some(t) = &mut remote_tags
                             && let Some(r) = last.as_ref().and_then(|d| {
                                 d.refs

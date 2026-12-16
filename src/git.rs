@@ -840,6 +840,15 @@ impl RepoData {
         })
     }
 
+    /// The remotes that have tag `r`, at any commit (empty if not known yet).
+    pub fn tag_remotes(&self, r: &RefInfo) -> Vec<&str> {
+        self.remote_tags
+            .as_ref()
+            .and_then(|t| t.get(&r.name))
+            .map(|on| on.iter().map(|(remote, _)| remote.as_str()).collect())
+            .unwrap_or_default()
+    }
+
     /// The remote and commit of tag `r` when a remote has it at another commit (moved there,
     /// or here) and none has it at this one.
     pub fn tag_moved(&self, r: &RefInfo) -> Option<(&str, &str)> {
@@ -1647,7 +1656,13 @@ pub enum Op {
         at: String,
     },
     DeleteTag(String),
+    /// `force` replaces the tag on `remote` when it points elsewhere there.
     PushTag {
+        remote: String,
+        name: String,
+        force: bool,
+    },
+    DeleteRemoteTag {
         remote: String,
         name: String,
     },
@@ -1915,7 +1930,13 @@ impl Op {
             Op::RenameBranch { new, .. } => format!("Rename to {new}"),
             Op::CreateTag { name, .. } => format!("Create tag {name}"),
             Op::DeleteTag(t) => format!("Delete tag {t}"),
-            Op::PushTag { name, .. } => format!("Push tag {name}"),
+            Op::PushTag {
+                name, force: false, ..
+            } => format!("Push tag {name}"),
+            Op::PushTag {
+                name, force: true, ..
+            } => format!("Force push tag {name}"),
+            Op::DeleteRemoteTag { remote, name } => format!("Delete tag {name} on {remote}"),
             Op::UpdateTag { remote, name } => format!("Update tag {name} from {remote}"),
             Op::CherryPick(s) => format!("Cherry-pick {}", short(s)),
             Op::Revert(s) => format!("Revert {}", short(s)),
@@ -1976,7 +1997,9 @@ impl Op {
             }
             Op::FastForward { local, to } | Op::CheckoutUpdate { local, to } => vec![local, to],
             Op::RenameBranch { old, new } => vec![old, new],
-            Op::PushTag { remote, name } | Op::UpdateTag { remote, name } => vec![remote, name],
+            Op::PushTag { remote, name, .. }
+            | Op::DeleteRemoteTag { remote, name }
+            | Op::UpdateTag { remote, name } => vec![remote, name],
             Op::Reset { to, .. } => vec![to],
             Op::StashPop(Some(s)) | Op::StashApply(s) | Op::StashDrop(s) => vec![s],
             Op::RemoveWorktree { path, branch } => {
@@ -2106,7 +2129,18 @@ impl Op {
             Op::RenameBranch { old, new } => g(&["branch", "-m", old, new]),
             Op::CreateTag { name, at } => g(&["tag", name, at]),
             Op::DeleteTag(t) => g(&["tag", "-d", t]),
-            Op::PushTag { remote, name } => net(&["push", remote, &format!("refs/tags/{name}")]),
+            Op::PushTag {
+                remote,
+                name,
+                force,
+            } => net(&[
+                "push",
+                remote,
+                &format!("{}refs/tags/{name}", if *force { "+" } else { "" }),
+            ]),
+            Op::DeleteRemoteTag { remote, name } => {
+                net(&["push", remote, "--delete", &format!("refs/tags/{name}")])
+            }
             Op::UpdateTag { remote, name } => net(&[
                 "fetch",
                 "--no-tags",
@@ -2751,6 +2785,41 @@ mod tests {
         assert!(!tags.contains_key("local-only"));
         assert!(!tags.keys().any(|t| t.ends_with("^{}")));
         assert!(remote_tags(&dir, &["nope".into()]).is_err());
+        let _ = std::fs::remove_dir_all(&bare);
+    }
+
+    #[test]
+    fn force_pushes_and_deletes_remote_tags() {
+        let dir = repo("rtagops");
+        let bare = dir.with_extension("remote.git");
+        let _ = std::fs::remove_dir_all(&bare);
+        git(&dir, &["init", "-q", "--bare", bare.to_str().unwrap()]).unwrap();
+        git(&dir, &["remote", "add", "origin", bare.to_str().unwrap()]).unwrap();
+        let sha = |rev: &str| git(&dir, &["rev-parse", rev]).unwrap().trim().to_string();
+        let on = || remote_tags(&dir, &["origin".into()]).unwrap();
+        let push = |force| Op::PushTag {
+            remote: "origin".into(),
+            name: "v1".into(),
+            force,
+        };
+        git(&dir, &["tag", "v1"]).unwrap();
+        push(false).run(&dir, None).unwrap();
+        let first = sha("HEAD");
+        // Retag here: a plain push is refused, a force push replaces it on the remote.
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", "next"]).unwrap();
+        git(&dir, &["tag", "-f", "v1"]).unwrap();
+        assert!(push(false).run(&dir, None).is_err());
+        assert_eq!(on()["v1"], vec![("origin".to_string(), first)]);
+        push(true).run(&dir, None).unwrap();
+        assert_eq!(on()["v1"], vec![("origin".to_string(), sha("HEAD"))]);
+        Op::DeleteRemoteTag {
+            remote: "origin".into(),
+            name: "v1".into(),
+        }
+        .run(&dir, None)
+        .unwrap();
+        assert!(!on().contains_key("v1"));
+        assert!(git(&dir, &["rev-parse", "-q", "--verify", "refs/tags/v1"]).is_ok());
         let _ = std::fs::remove_dir_all(&bare);
     }
 

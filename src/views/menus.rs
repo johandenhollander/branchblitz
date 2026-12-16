@@ -402,6 +402,31 @@ pub fn ref_menu(
                     },
                     acts,
                 );
+                // The other way round: the local tag wins and replaces the one on the remote.
+                act(
+                    ui,
+                    icons::UPLOAD,
+                    format!("Force push tag to {remote}"),
+                    Some(format!(
+                        "Force push tag {} to {remote}, replacing it there",
+                        r.name
+                    )),
+                    Action::Confirm {
+                        title: format!("Force push tag {} to {remote}?", r.name),
+                        body: format!(
+                            "The tag on {remote} moves from {} to {} for everyone.",
+                            git::short(sha),
+                            git::short(&r.target)
+                        ),
+                        op: Op::PushTag {
+                            remote: remote.to_string(),
+                            name: r.name.clone(),
+                            force: true,
+                        },
+                        danger: true,
+                    },
+                    acts,
+                );
             } else if let Some(remote) = data.default_remote().filter(|_| !pushed) {
                 act(
                     ui,
@@ -411,7 +436,28 @@ pub fn ref_menu(
                     Action::Op(Op::PushTag {
                         remote: remote.to_string(),
                         name: r.name.clone(),
+                        force: false,
                     }),
+                    acts,
+                );
+            }
+            for remote in data.tag_remotes(r) {
+                danger(
+                    ui,
+                    icons::TRASH_2,
+                    format!("Delete tag {} on {remote}", r.name),
+                    Action::Confirm {
+                        title: format!("Delete tag {} on {remote}?", r.name),
+                        body: format!(
+                            "This removes the tag {} from the remote {remote} for everyone.",
+                            r.name
+                        ),
+                        op: Op::DeleteRemoteTag {
+                            remote: remote.to_string(),
+                            name: r.name.clone(),
+                        },
+                        danger: true,
+                    },
                     acts,
                 );
             }

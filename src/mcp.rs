@@ -1412,6 +1412,10 @@ mod tests {
         assert!(!err, "{out}");
         let (_, w) = call(&mut s, "widgets", json!({}));
         assert!(!w.contains("Push tag to origin"), "{w}");
+        assert!(
+            w.contains("Force push tag v3.1.4 to origin, replacing it there"),
+            "{w}"
+        );
         let label = w
             .lines()
             .find(|l| l.contains("Update tag v3.1.4 to"))
@@ -1445,6 +1449,37 @@ mod tests {
             format!("origin {}", tag["commit"].as_str().unwrap()),
             remote_commit
         );
+
+        // Delete it on the remote only (asks first); the local tag stays.
+        let (err, out) = call(
+            &mut s,
+            "click",
+            json!({"label": "v3.1.4", "button": "right"}),
+        );
+        assert!(!err, "{out}");
+        let (err, out) = call(
+            &mut s,
+            "click",
+            json!({"label": "Delete tag v3.1.4 on origin"}),
+        );
+        assert!(!err, "{out}");
+        let (err, out) = call(
+            &mut s,
+            "click",
+            json!({"label": "Delete tag v3.1.4 on origin", "role": "Button", "confirm_dangerous": true}),
+        );
+        assert!(!err, "{out}");
+        call(&mut s, "wait_idle", json!({}));
+        let state: Value =
+            serde_json::from_str(&call(&mut s, "state", json!({"commits": 0})).1).unwrap();
+        let tag = state["tabs"][0]["tags"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == "v3.1.4")
+            .unwrap_or_else(|| panic!("{state:#}"))
+            .clone();
+        assert_eq!(tag["on_remote"], json!(false), "{tag}");
     }
 
     /// With two remotes a branch that is the same on both shows as one chip; where they differ,
