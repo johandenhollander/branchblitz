@@ -1,0 +1,20 @@
+{
+  "version": "0.5.5",
+  "date": "2026-12-16",
+  "machine": "Intel(R) Core(TM) Ultra 7 155H",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "repo": "scripts/perf-repo.sh: 20000 commits on main, 61 branches, 50 tags",
+  "metrics": {
+    "colors_10000_ms": 0.8,
+    "diff_ms": 1.7,
+    "frame_idle_p50_ms": 0.3,
+    "frame_scroll_p50_ms": 0.7,
+    "frame_scroll_p95_ms": 0.8,
+    "graph_10000_ms": 1.6,
+    "load_10000_ms": 102.8,
+    "load_2000_ms": 45.0,
+    "open_to_graph_ms": 52.5,
+    "rss_peak_mb": 27.2,
+    "binary_mb": 21.3
+  }
+}
